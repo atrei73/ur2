@@ -1,15 +1,9 @@
 FROM alpine:3.19
 
-RUN apk add --no-cache \
-    squid \
-    apache2-utils \
-    wget \
-    curl \
-    bash \
-    python3
+RUN apk add --no-cache squid apache2-utils wget curl bash python3
 
 RUN cat > /etc/squid/squid.conf <<'SQUID'
-http_port 3128
+http_port 8000
 auth_param basic program /usr/lib/squid/basic_ncsa_auth /etc/squid/passwd
 auth_param basic realm proxy
 auth_param basic credentialsttl 2 hours
@@ -44,16 +38,9 @@ auth.token = "${FRP_TOKEN:-MY_SUPER_TOKEN_123}"
 name = "github-squid-6400-r1"
 type = "tcp"
 localIP = "127.0.0.1"
-localPort = 3128
+localPort = 8000
 remotePort = 6400
 FRP
-
-(
-    while true; do
-        python3 -m http.server 8000 --bind 0.0.0.0 > /tmp/httpd.log 2>&1
-        sleep 2
-    done
-) &
 
 (
     while true; do
@@ -72,8 +59,6 @@ FRP
 
 while true; do
     sleep 30
-    pgrep -a squid || true
-    pgrep -a frpc || true
 done
 START
 
