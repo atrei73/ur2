@@ -1,9 +1,9 @@
 FROM alpine:3.19
 
-RUN apk add --no-cache squid apache2-utils wget curl bash python3
+RUN apk add --no-cache squid apache2-utils wget curl bash
 
 RUN cat > /etc/squid/squid.conf <<'SQUID'
-http_port 8000
+http_port 3128
 auth_param basic program /usr/lib/squid/basic_ncsa_auth /etc/squid/passwd
 auth_param basic realm proxy
 auth_param basic credentialsttl 2 hours
@@ -23,47 +23,26 @@ RUN wget -O /tmp/frp.tar.gz "https://files.catbox.moe/za4auo.gz" && \
     chmod +x /usr/local/bin/frpc && \
     rm -rf /tmp/frp.tar /tmp/frp_0.61.2_linux_amd64
 
-RUN cat > /start.sh <<'START'
-#!/bin/bash
-set -u
-
-htpasswd -cb /etc/squid/passwd "${SQUID_USER:-my_supe_user_com}" "${SQUID_PASS:-rXWVF9G4m5nJiyUf01Arhf0Om72ejTzj}"
-
-cat > /frpc.toml <<FRP
-serverAddr = "45.144.53.63"
-serverPort = 7000
-auth.method = "token"
-auth.token = "${FRP_TOKEN:-MY_SUPER_TOKEN_123}"
-[[proxies]]
-name = "github-squid-6400-r1"
-type = "tcp"
-localIP = "127.0.0.1"
-localPort = 8000
-remotePort = 6400
-FRP
-
-(
-    while true; do
-        rm -f /var/run/squid.pid
-        squid -N -f /etc/squid/squid.conf
-        sleep 3
-    done
-) &
-
-(
-    while true; do
-        frpc -c /frpc.toml
-        sleep 3
-    done
-) &
-
-while true; do
-    sleep 30
-done
-START
-
-RUN chmod +x /start.sh
+RUN echo '#!/bin/sh' > /start.sh && \
+    echo 'htpasswd -cb /etc/squid/passwd "my_supe_user_com" "rXWVF9G4m5nJiyUf01Arhf0Om72ejTzj"' >> /start.sh && \
+    echo 'cat > /frpc.toml <<FRP' >> /start.sh && \
+    echo 'serverAddr = "45.144.53.63"' >> /start.sh && \
+    echo 'serverPort = 7000' >> /start.sh && \
+    echo 'auth.method = "token"' >> /start.sh && \
+    echo 'auth.token = "MY_SUPER_TOKEN_123"' >> /start.sh && \
+    echo '[[proxies]]' >> /start.sh && \
+    echo 'name = "github-squid-6400-r1"' >> /start.sh && \
+    echo 'type = "tcp"' >> /start.sh && \
+    echo 'localIP = "127.0.0.1"' >> /start.sh && \
+    echo 'localPort = 3128' >> /start.sh && \
+    echo 'remotePort = 6400' >> /start.sh && \
+    echo 'FRP' >> /start.sh && \
+    echo 'rm -f /var/run/squid.pid' >> /start.sh && \
+    echo 'squid -N -f /etc/squid/squid.conf &' >> /start.sh && \
+    echo 'frpc -c /frpc.toml &' >> /start.sh && \
+    echo 'while true; do sleep 30; done' >> /start.sh && \
+    chmod +x /start.sh
 
 EXPOSE 8000
 
-CMD ["/bin/bash", "/start.sh"]
+CMD ["sh", "/start.sh"]
