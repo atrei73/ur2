@@ -1,5 +1,3 @@
-FROM alpine:3.19
+FROM alpine:latest
 
-RUN apk add --no-cache netcat-openbsd
-
-CMD ["sh", "-c", "while true; do echo -e 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK' | nc -l -p 8000; done"]
+CMD ["sh", "-c", "echo KUBERNS_TEST_OK && sleep 3600"]
