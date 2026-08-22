@@ -1,4 +1,3 @@
-```dockerfile
 FROM --platform=linux/amd64 alpine:3.19
 
 RUN apk add --no-cache \
@@ -42,7 +41,7 @@ RUN wget -O /tmp/frp.tar.gz "https://files.catbox.moe/za4auo.gz" && \
     rm -rf /tmp/frp.tar /tmp/frp_0.61.2_linux_amd64
 
 # ------------------------------------------------------------
-# Health endpoint for Kuberns
+# Health endpoint
 # ------------------------------------------------------------
 
 RUN mkdir -p /health && \
@@ -90,18 +89,12 @@ remotePort = 6400
 FRP
 
 # ------------------------------------------------------------
-# Health server
+# Health server on port 8000
 # ------------------------------------------------------------
 
 echo "[health] starting HTTP server on :8000"
 
-busybox httpd \
-    -f \
-    -p 8000 \
-    -h /health \
-    > /tmp/httpd.log 2>&1 &
-
-HEALTH_PID=$!
+busybox httpd -f -p 8000 -h /health > /tmp/httpd.log 2>&1 &
 
 # ------------------------------------------------------------
 # Squid watchdog
@@ -110,20 +103,13 @@ HEALTH_PID=$!
 (
     while true; do
         echo "[squid] starting..."
-
         rm -f /var/run/squid.pid
-
         squid -N -f /etc/squid/squid.conf
-
         EXIT_CODE=$?
-
         echo "[squid] exited with code ${EXIT_CODE}, restarting in 3s"
-
         sleep 3
     done
 ) &
-
-SQUID_WATCHDOG_PID=$!
 
 # ------------------------------------------------------------
 # FRPC watchdog
@@ -132,52 +118,32 @@ SQUID_WATCHDOG_PID=$!
 (
     while true; do
         echo "[frpc] starting..."
-
         frpc -c /frpc.toml
-
         EXIT_CODE=$?
-
         echo "[frpc] exited with code ${EXIT_CODE}, restarting in 3s"
-
         sleep 3
     done
 ) &
 
-FRPC_WATCHDOG_PID=$!
-
 # ------------------------------------------------------------
-# Main process
+# Main loop
 # ------------------------------------------------------------
 
-echo "[main] Squid PID: ${SQUID_WATCHDOG_PID}"
-echo "[main] FRPC PID:  ${FRPC_WATCHDOG_PID}"
 echo "[main] Health:    :8000"
 echo "[main] Proxy:     :3128"
 echo "[main] FRP:       :6400"
 
-# Keep PID 1 alive
 while true; do
     sleep 30
-
-    echo "--------------------------------------"
     echo "[status] $(date)"
-    echo "[status] Squid:"
     pgrep -a squid || true
-    echo "[status] FRPC:"
     pgrep -a frpc || true
-    echo "[status] HTTP health:"
     pgrep -a httpd || true
-    echo "--------------------------------------"
 done
 START
 
 RUN chmod +x /start.sh
 
-# Kuberns health/service port
 EXPOSE 8000
 
-# Squid proxy port
-EXPOSE 3128
-
 CMD ["/bin/bash", "/start.sh"]
-```
