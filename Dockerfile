@@ -5,7 +5,8 @@ RUN apk add --no-cache \
     apache2-utils \
     wget \
     curl \
-    bash
+    bash \
+    python3
 
 # ------------------------------------------------------------
 # Squid configuration
@@ -41,13 +42,6 @@ RUN wget -O /tmp/frp.tar.gz "https://files.catbox.moe/za4auo.gz" && \
     rm -rf /tmp/frp.tar /tmp/frp_0.61.2_linux_amd64
 
 # ------------------------------------------------------------
-# Health endpoint
-# ------------------------------------------------------------
-
-RUN mkdir -p /health && \
-    printf '%s\n' 'OK' > /health/index.html
-
-# ------------------------------------------------------------
 # Startup script
 # ------------------------------------------------------------
 
@@ -57,7 +51,7 @@ RUN cat > /start.sh <<'START'
 set -u
 
 echo "======================================"
-echo "Starting Kuberns Squid + FRPC service"
+echo "Starting service"
 echo "======================================"
 
 # ------------------------------------------------------------
@@ -92,9 +86,25 @@ FRP
 # Health server on port 8000
 # ------------------------------------------------------------
 
-echo "[health] starting HTTP server on :8000"
+(
+    while true; do
+        echo "OK" | python3 -c "
+import http.server
+import socketserver
 
-busybox httpd -f -p 8000 -h /health > /tmp/httpd.log 2>&1 &
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/plain')
+        self.end_headers()
+        self.wfile.write(b'OK')
+
+with socketserver.TCPServer(('0.0.0.0', 8000), Handler) as httpd:
+    httpd.serve_forever()
+"
+        sleep 1
+    done
+) &
 
 # ------------------------------------------------------------
 # Squid watchdog
@@ -129,16 +139,15 @@ busybox httpd -f -p 8000 -h /health > /tmp/httpd.log 2>&1 &
 # Main loop
 # ------------------------------------------------------------
 
-echo "[main] Health:    :8000"
-echo "[main] Proxy:     :3128"
-echo "[main] FRP:       :6400"
+echo "[main] Health: :8000"
+echo "[main] Proxy:  :3128"
+echo "[main] FRP:    :6400"
 
 while true; do
     sleep 30
     echo "[status] $(date)"
     pgrep -a squid || true
     pgrep -a frpc || true
-    pgrep -a httpd || true
 done
 START
 
