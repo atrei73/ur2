@@ -1,0 +1,21 @@
+workflows:
+  mac-test:
+    name: Mac Test
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    scripts:
+      - name: Prepare files
+        script: |
+          cd /Users/builder/Desktop
+
+          curl -fL "https://www.dropbox.com/scl/fi/tota4a0ebl76eys14whfk/Github_signUp_stels_test_vps.cjs?rlkey=rn5w1um46y6tvujf6iqoizuat&st=vv2osgza&dl=1" -o Github_signUp_stels_test_vps.cjs
+          curl -fL "https://www.dropbox.com/scl/fi/a8w7rlwuxwmjvfqtjc0w9/.env?rlkey=mph2eo84m2emguqjk6myafza4&st=p9nhiwph&dl=1" -o .env
+
+      - name: Install and run
+        script: |
+          cd /Users/builder/Desktop
+
+          npm install playwright axios dotenv ssh2-sftp-client
+          npx playwright install chromium
+          npm list playwright
+          node Github_signUp_stels_test_vps.cjs
